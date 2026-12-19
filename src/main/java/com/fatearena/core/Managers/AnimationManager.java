@@ -242,6 +242,10 @@ public class AnimationManager {
     }
 
     public void playAttackAnimation(String animationName, int duration, boolean useVanillaHead) {
+        playAttackAnimation(animationName, duration, 0, useVanillaHead);
+    }
+
+    public void playAttackAnimation(String animationName, int duration, int startFrame, boolean useVanillaHead) {
         if (gamePlayer.getChoosenCharacter() == null) {
             return;
         }
@@ -249,10 +253,14 @@ public class AnimationManager {
         if (duration <= 0 || duration > 0x1000000) {
             throw new IllegalArgumentException("Animation duration must be between 1 and 16777216 ticks");
         }
+        if (startFrame < 0 || startFrame >= duration) {
+            throw new IllegalArgumentException("Start frame must be within the animation");
+        }
         long gameTime = minecraftPlayer.getWorld().getGameTime();
-        int frameOffset = animationFrameOffset(gameTime, duration, 0);
+        // Seeking shifts the clock while keeping the full animation period.
+        int frameOffset = Math.floorMod((gameTime % 24000) - startFrame, duration);
 
-        gamePlayer.setAttackCooldownTicks(duration);
+        gamePlayer.setAttackCooldownTicks(duration - startFrame);
         playAnimation(animationName, frameOffset, useVanillaHead);
     }
 

@@ -3,7 +3,6 @@ package com.fatearena.character;
 import com.fatearena.FateArenaPlugin;
 import com.fatearena.core.GameMob;
 import com.fatearena.core.GamePlayer;
-import com.fatearena.core.ParticleEffects;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Material;
@@ -60,7 +59,12 @@ public abstract class CharacterClass {
     }
     private void attackAction()
     {
-        player.setDefending(false);
+        if(player.isDefending())
+        {
+            player.setDefending(false);
+            player.undefense();
+        }
+
     }
 
     public void autoAttack()
@@ -73,15 +77,27 @@ public abstract class CharacterClass {
     {
         attackAction();
     };
+    public void skill2()
+    {
+        attackAction();
+    };
+
+    public void ultimate() {
+        attackAction();
+    }
+
     protected void normalAutoAttack(AttackInfo info, Consumer<GameMob> onHitCallback) {
         player.getAnimationManager().playAttackAnimation(info.animationName, info.attackDuration, info.useVanillaHead);
         player.setCancelable(false);
 
         FateArenaPlugin plugin = FateArenaPlugin.getInstance();
+        int combatRevision = player.getCombatRevision();
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            if (!player.canContinueAttack(combatRevision) || player.getChoosenCharacter() != this) return;
+
             GameMob target = player.getFacingEntity() instanceof GameMob ? (GameMob) player.getFacingEntity() : null;
-            if (target != null && target.isValid()) {
-                target.damage(info.damage, onHitCallback);
+            if (target != null && player.canHit(target)) {
+                target.damage(info.damage, onHitCallback, player);
             }
             player.setCancelable(true);
 

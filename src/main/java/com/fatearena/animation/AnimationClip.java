@@ -59,8 +59,20 @@ public class AnimationClip {
     {
         return createModelItem("fatearena:" + characterName + "_effect/" + animationName);
     }
-    private ItemStack createModelItem(String modelPath)
+    public ItemStack createModelItem(String modelPath)
     {
+        return createModelItem(modelPath, frameOffset, List.of(characterName, animationName));
+    }
+
+    public static ItemStack createAnimatedItem(String modelPath, int frameOffset) {
+        return createModelItem(modelPath, frameOffset, List.of());
+    }
+
+    public static ItemStack createStaticItem(String modelPath) {
+        return createModelItem(modelPath, null, List.of());
+    }
+
+    private static ItemStack createModelItem(String modelPath, Integer frameOffset, List<String> modelStrings) {
         NamespacedKey modelKey = NamespacedKey.fromString(modelPath);
         if (modelKey == null) {
             throw new IllegalArgumentException("Invalid item model path: " + modelPath);
@@ -70,7 +82,7 @@ public class AnimationClip {
         ItemMeta meta = item.getItemMeta();
         meta.setItemModel(modelKey);
         CustomModelDataComponent modelData = meta.getCustomModelDataComponent();
-        modelData.setStrings(List.of(characterName, animationName));
+        modelData.setStrings(modelStrings);
         if (frameOffset != null) {
             modelData.setColors(List.of(Color.fromRGB(frameOffset)));
         }

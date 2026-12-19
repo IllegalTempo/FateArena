@@ -1,44 +1,32 @@
 package com.fatearena.core.Match;
 
 import com.fatearena.core.GamePlayer;
+import org.bukkit.ChatColor;
 
-import java.awt.*;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 public class Team {
+    private static final ChatColor[] TEAM_COLORS = {
+            ChatColor.RED, ChatColor.BLUE, ChatColor.GREEN, ChatColor.YELLOW,
+            ChatColor.GOLD, ChatColor.LIGHT_PURPLE
+    };
     private final int teamNumber;
     private final Map<GamePlayer, PlayerMatchStatus> players = new LinkedHashMap<>();
 
     public Team(int teamNumber, UUID matchId, GamePlayer[] players) {
         this.teamNumber = teamNumber;
         for (GamePlayer player : players) {
-            PlayerMatchStatus status = new PlayerMatchStatus(this, matchId,player);
+            PlayerMatchStatus status = new PlayerMatchStatus(this, matchId);
             this.players.put(player, status);
             player.joinMatch(status);
         }
     }
 
-    @Override
-    public boolean equals(Object obj) {
-        if (this == obj) {
-            return true;
-        }
-        if (obj == null || getClass() != obj.getClass()) {
-            return false;
-        }
-        Team team = (Team) obj;
-        return teamNumber == team.teamNumber;
-    }
-
-    public Color getTeamColor() {
-        Color[] teamColors = {Color.RED, Color.BLUE, Color.GREEN, Color.YELLOW, Color.ORANGE, Color.MAGENTA};
-        if (teamNumber < 0 || teamNumber >= teamColors.length) {
-            throw new IllegalArgumentException("Invalid team number: " + teamNumber);
-        }
-        return teamColors[teamNumber];
+    public ChatColor getTeamColor() {
+        return TEAM_COLORS[Math.floorMod(teamNumber, TEAM_COLORS.length)];
     }
     public int getTeamNumber() {
         return teamNumber;

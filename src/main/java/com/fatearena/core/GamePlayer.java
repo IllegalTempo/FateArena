@@ -4,14 +4,12 @@ import com.fatearena.FateArenaPlugin;
 import com.fatearena.character.CharacterClass;
 import com.fatearena.core.Managers.AnimationManager;
 import com.fatearena.core.Managers.GameManager;
-import com.fatearena.core.Match.MatchInstance;
 import com.fatearena.core.Match.PlayerMatchStatus;
 import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Particle;
-import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -19,11 +17,11 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 import java.awt.Color;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 public class GamePlayer extends GameMob{
     private PlayerMatchStatus currentMatchStatus;
+    private int combatRevision;
 
 
     private static final int POSITION_RING_POINTS = 20;
@@ -50,7 +48,9 @@ public class GamePlayer extends GameMob{
 
     private int prevCooldownTicks = 0;
     private int attackCooldownTicks = 0;
+
     private boolean skill1UsedThisTick;
+    private boolean skill2UsedThisTick;
     private int positionRingCooldown;
 
     private boolean cancelable = false;
@@ -65,20 +65,68 @@ public class GamePlayer extends GameMob{
     }
     public void joinMatch(PlayerMatchStatus status) {
         this.currentMatchStatus = status;
+        resetCombatState();
     }
     public void leaveMatch() {
         this.currentMatchStatus = null;
-
+        resetCombatState();
     }
     public PlayerMatchStatus getCurrentMatchStatus() {
         return currentMatchStatus;
+    }
+
+    public void resetCombatState() {
+        combatRevision++;
+        restoreHealthAndMana();
+        if (isDefending()) {
+            setDefending(false);
+            undefense();
+        }
+        setAttackCooldownTicks(0);
+        cancelable = false;
+        skill1UsedThisTick = false;
+        skill2UsedThisTick = false;
+        clearSelectionGlow();
+        selectionTicksRemaining = 0;
+    }
+
+    public boolean canFight() {
+        return player.isOnline() && isValid() && !player.isDead()
+                && (currentMatchStatus == null || currentMatchStatus.isAlive());
+    }
+
+    public boolean canHit(GameMob target) {
+        if (!canFight() || target == this || !target.isValid()
+                || !player.getWorld().equals(target.getEntity().getWorld())) return false;
+        if (!(target instanceof GamePlayer other)) return currentMatchStatus == null;
+        if (!other.canFight()) return false;
+        if (currentMatchStatus == null) return true;
+
+        return other.currentMatchStatus != null
+                && currentMatchStatus.getMatchId().equals(other.currentMatchStatus.getMatchId())
+                && !isTeammate(other);
+    }
+
+    private boolean isTeammate(GameMob target) {
+        return currentMatchStatus != null && target instanceof GamePlayer other
+                && other.currentMatchStatus != null
+                && currentMatchStatus.getMatchId().equals(other.currentMatchStatus.getMatchId())
+                && currentMatchStatus.getTeam() == other.currentMatchStatus.getTeam();
+    }
+
+    public int getCombatRevision() {
+        return combatRevision;
+    }
+
+    public boolean canContinueAttack(int revision) {
+        return combatRevision == revision && canFight();
     }
     public void setAttackCooldownTicks(int ticks) {
         attackCooldownTicks = ticks;
         prevCooldownTicks = ticks;
     }
     public boolean canAttack() {
-        return attackCooldownTicks <= 0;
+        return canFight() && attackCooldownTicks <= 0;
     }
     public int getAttackCooldownTicks() {
         return attackCooldownTicks;
@@ -90,10 +138,16 @@ public class GamePlayer extends GameMob{
         skill1UsedThisTick = true;
         choosenCharacterClass.skill1();
     }
+    public void useSkill2() {
+        if (skill2UsedThisTick || choosenCharacterClass == null || !canAttack()) return;
+        skill2UsedThisTick = true;
+        choosenCharacterClass.skill2();
+    }
     @Override
     public void tick() {
         super.tick();
         skill1UsedThisTick = false;
+        skill2UsedThisTick = false;
         animationManager.updateItemDisplay();
         animationManager.animationTick();
         progressAttackCooldown();
@@ -129,21 +183,17 @@ public class GamePlayer extends GameMob{
 
             GamePlayer gameViewer = gameManager.getGamePlayer(viewer.getUniqueId());
             Particle.DustOptions dust = gameViewer != null && gameViewer.getFacingEntity() == this
-                    ? selectedRingDust(viewer, player) : POSITION_RING_DUST;
+                    ? gameViewer.selectedRingDust(this) : POSITION_RING_DUST;
             spawnPositionRing(viewer, feet, dust);
         }
         if (facingEntity instanceof GameMob target && !(target instanceof GamePlayer)) {
             Entity selected = target.getEntity();
-            spawnPositionRing(player, selected.getLocation().add(0, 0.05, 0), selectedRingDust(player, selected));
+            spawnPositionRing(player, selected.getLocation().add(0, 0.05, 0), selectedRingDust(target));
         }
     }
 
-    private static Particle.DustOptions selectedRingDust(Player viewer, Entity target) {
-        return isTeammate(viewer, target) ? TEAMMATE_RING_DUST : ENEMY_RING_DUST;
-    }
-
-    private static boolean isTeammate(Player viewer, Entity target) {
-        return ((CraftEntity) viewer).getHandle().isAlliedTo(((CraftEntity) target).getHandle());
+    private Particle.DustOptions selectedRingDust(GameMob target) {
+        return isTeammate(target) ? TEAMMATE_RING_DUST : ENEMY_RING_DUST;
     }
 
     private static void spawnPositionRing(Player viewer, Location feet, Particle.DustOptions dust) {
@@ -162,7 +212,7 @@ public class GamePlayer extends GameMob{
         double rise = Math.max(1.1, selected.getHeight()) * tick / TARGET_RING_LAST_TICK;
         Location center = selected.getLocation().add(0, 0.05 + rise, 0);
         double radius = Math.max(0.65, selected.getWidth() * 0.5 + 0.2);
-        Particle.DustOptions dust = isTeammate(player, selected) ? TEAMMATE_TARGET_RING_DUST : ENEMY_TARGET_RING_DUST;
+        Particle.DustOptions dust = isTeammate(target) ? TEAMMATE_TARGET_RING_DUST : ENEMY_TARGET_RING_DUST;
         ParticleEffects.spawnRing(center, radius, 16,
                 point -> player.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, dust));
     }
@@ -198,11 +248,7 @@ public class GamePlayer extends GameMob{
     @Override
     public void die(GameMob killer)
     {
-        super.die(killer);
-        if(currentMatchStatus != null)
-        {
-            currentMatchStatus.Die(killer);
-        }
+        FateArenaPlugin.getInstance().getGameManager().eliminatePlayer(this, killer, false);
     }
     @Override
     public void defense()
@@ -222,9 +268,9 @@ public class GamePlayer extends GameMob{
 
     }
     @Override
-    public void damage(int amount, Consumer<GameMob> onHit) {
-
-        super.damage(amount, onHit);
+    public void damage(int amount, Consumer<GameMob> onHit, GameMob attacker) {
+        if (!canFight() || (attacker instanceof GamePlayer source && !source.canHit(this))) return;
+        super.damage(amount, onHit, attacker);
         if(isDefending())
         {
             useMana(DEFENSE_MANA_COST);

@@ -2,6 +2,8 @@ package com.fatearena.core;
 
 import com.fatearena.FateArenaPlugin;
 import com.fatearena.core.Managers.GameManager;
+import com.fatearena.core.effect.SkillEffect;
+import com.fatearena.core.effect.particle.HollowSphereGameParticle;
 import net.minecraft.world.scores.PlayerTeam;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -26,9 +28,9 @@ public class GameMob extends InteractableEntity{
 
     protected static final int DEFENSE_MANA_COST = 5;
     private static final int DEFENSE_ACTIVATE_MANA_COST = 10;
-    private static final double DEFENSE_SPHERE_RADIUS = 1.25;
-    private static final int DEFENSE_SPHERE_POINTS = 60;
-    private static final Particle.DustOptions DEFENSE_DUST = new Particle.DustOptions(org.bukkit.Color.AQUA, 0.8f);
+    private static final SkillEffect DEFENSE_EFFECT = new SkillEffect(
+            new HollowSphereGameParticle<>(1.25, 60, Particle.DUST, 0.1,
+                    new Particle.DustOptions(org.bukkit.Color.AQUA, 0.8f)));
 
     public GameMob(Entity entity, int maxhealth, int maxmana) {
         super(entity);
@@ -76,13 +78,18 @@ public class GameMob extends InteractableEntity{
 
     /** Applies damage and then runs the optional hit callback on the calling thread. */
     public void damage(int amount, Consumer<GameMob> onHit) {
+        damage(amount, onHit, null);
+    }
+
+    public void damage(int amount, Consumer<GameMob> onHit, GameMob attacker) {
         if(isDefending)
         {
             entity.getWorld().spawnParticle(Particle.FLAME, entity.getLocation(), 100,
                     0.2, 1.0, 0.5, 0.0);
             return;
         }
-        health -= amount;
+        int previousHealth = health;
+        health = Math.max(0, health - amount);
         if (amount > 0 && entity.isValid()) {
             DamageNumber.spawn(
                     entity.getLocation().add(0, entity.getHeight() + 0.15, 0), amount);
@@ -92,9 +99,17 @@ public class GameMob extends InteractableEntity{
         flashDamageGlow();
         int manaToDefense = amount;
         drainManaForDefense(manaToDefense);
+        if (previousHealth > 0 && health == 0) {
+            die(attacker);
+        }
         if (onHit != null) {
             onHit.accept(this);
         }
+    }
+
+    protected void restoreHealthAndMana() {
+        health = maxHealth;
+        mana = maxMana;
     }
     public void drainManaForDefense(int amount)
     {
@@ -159,8 +174,7 @@ public class GameMob extends InteractableEntity{
     private void whileDefense()
     {
         var center = getEntity().getLocation().add(0, 1, 0);
-        ParticleEffects.spawnHollowSphere(center, DEFENSE_SPHERE_RADIUS, DEFENSE_SPHERE_POINTS,
-                Particle.DUST,0.1d, DEFENSE_DUST);
+        DEFENSE_EFFECT.runEffect(center);
     }
     public void undefense()
     {
